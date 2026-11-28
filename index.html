@@ -389,7 +389,7 @@ function updateView(dt){let B=mode==='sensor'?rawBasis():null;
   if(B){B=[rotAz(B[0],userOff*D),rotAz(B[1],userOff*D)];
     const rf=cross(B[0],B[1]);if(prevRawF){const sp=Math.acos(clamp(dot(rf,prevRawF),-1,1))/Math.max(dt,.001);smSpd+=(sp-smSpd)*.35}prevRawF=rf;
     // adaptive (one-euro style) smoothing: heavy when still, near-instant when turning
-    const fc=CFG.still+CFG.turn*smSpd;lastFc=fc;constk=1-Math.exp(-2*Math.PI*fc*dt);
+    const fc=CFG.still+CFG.turn*smSpd;lastFc=fc;const k=1-Math.exp(-2*Math.PI*fc*dt);
     VR=nrm(VR.map((v,i)=>v+(B[0][i]-v)*k));const u=VU.map((v,i)=>v+(B[1][i]-v)*k),d=dot(u,VR);VU=nrm(u.map((v,i)=>v-VR[i]*d))}
   else{B=dragBasis();VR=B[0];VU=nrm(B[1])}
   VB=cross(VR,VU)}
