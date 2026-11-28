@@ -361,7 +361,7 @@ function buzz(p,min=30){const n=performance.now();if(n-lastBuzz<min)return;lastB
 
 /* ---------- orientation sensors ---------- */
 const DEF={still:1.1,turn:9,detent:6,src:'auto',hdg:'filter'};const CFG=Object.assign({},DEF,store.get('sf-cfg',{}));const saveCfg=()=>store.set('sf-cfg',CFG);
-let evN=0,evRate=0,evT0=performance.now(),lastFc=0,srcUsed='—';
+let dbgH=null,dbgE=null,evN=0,evRate=0,evT0=performance.now(),lastFc=0,srcUsed='—';
 let eul=null,quat=null,qMode=null,qVotes=[0,0],hdgOff=null,hdgRej=0,compassOK=false,absSeen=false,smSpd=0,prevRawF=null;
 function Rcols(a,b,g){a*=D;b*=D;g*=D;const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
   return[[cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG],[-cB*sA,cA*cB,sB],[cG*sA*sB+cA*sG,sA*sG-cA*cG*sB,cB*cG]]}
@@ -371,8 +371,13 @@ function onOri(e,abs){if(e.alpha==null)return;if(abs)absSeen=true;else if(absSee
   let a=e.alpha;
   if(abs||e.absolute){compassOK=true}
   else if(e.webkitCompassHeading!=null&&!isNaN(e.webkitCompassHeading)&&!(e.webkitCompassAccuracy<0)){compassOK=true;
-    if(CFG.hdg==='raw'){hdgOff=(360-e.webkitCompassHeading)-a}else if(Math.abs(Math.abs(e.beta)-90)>14){const off=(360-e.webkitCompassHeading)-a;   // heading is unreliable near upright: skip it there
-      if(hdgOff==null)hdgOff=off;else{const d=angDiff(off,hdgOff);if(Math.abs(d)<20){hdgOff+=d*.03;hdgRej=0}else if(++hdgRej>45){hdgOff=off;hdgRej=0}}}}
+    // The compass reports the heading of whichever device axis is most horizontal (top edge when flat, camera when upright).
+    // Compare it with that same axis from the full gyro rotation; never with alpha alone, whose split with gamma is arbitrary near upright.
+    const C=Rcols(a,e.beta,e.gamma),yh=Math.hypot(C[1][0],C[1][1]),zh=Math.hypot(C[2][0],C[2][1]),useY=yh>zh,q=useY?yh:zh;
+    const hRel=useY?Math.atan2(C[1][0],C[1][1])/D:Math.atan2(-C[2][0],-C[2][1])/D,off=hRel-e.webkitCompassHeading;
+    dbgH={hd:e.webkitCompassHeading,axis:useY?'top':'camera',q,off:angDiff(off,0)};
+    if(CFG.hdg==='raw'){hdgOff=off}else if(q>.8){if(hdgOff==null)hdgOff=off;else{const d=angDiff(off,hdgOff);if(Math.abs(d)<25){hdgOff+=d*.03;hdgRej=0}else if(++hdgRej>90){hdgOff=off;hdgRej=0}}}}
+  dbgE={a:e.alpha,b:e.beta,g:e.gamma};
   eul={a:a+(hdgOff||0),b:e.beta,g:e.gamma};
   if(quat&&abs&&qMode==null){const R=Rcols(eul.a,eul.b,eul.g),err=t=>{const Q=qCols(quat,t);return len(sub(Q[0],R[0]))+len(sub(Q[1],R[1]))};
     qVotes[err(false)<err(true)?0:1]++;if(qVotes[0]+qVotes[1]>15)qMode=qVotes[0]>qVotes[1]?'n':'t'}
@@ -588,7 +593,7 @@ function dbgLive(){const f=cross(VR,VU),fw=[-f[0],-f[1],-f[2]],alt=Math.asin(cla
   $('dbgLive').textContent=`mode ${mode} · source ${mode==='sensor'?srcUsed:'—'}${quat?' · quaternion available':''}
 events ${evRate.toFixed(0)}/s · turn ${(smSpd/D).toFixed(0)}°/s · filter cutoff ${lastFc.toFixed(1)} Hz
 pointing alt ${alt.toFixed(1)}° az ${az.toFixed(1)}° · heading offset ${hdgOff==null?'—':angDiff(hdgOff,0).toFixed(1)+'°'} · north nudge ${userOff.toFixed(1)}°
-location ${LAT.toFixed(3)}, ${LON.toFixed(3)}${locReal?'':' (approx)'}`}
+location ${LAT.toFixed(3)}, ${LON.toFixed(3)}${locReal?'':' (approx)'}${dbgE?`\nraw α ${dbgE.a.toFixed(1)} β ${dbgE.b.toFixed(1)} γ ${dbgE.g.toFixed(1)}`:''}${dbgH?` · compass ${dbgH.hd.toFixed(1)}° via ${dbgH.axis} (${dbgH.q>.8?'used':'skipped'}) → offset ${dbgH.off.toFixed(1)}°`:''}`}
 
 /* ---------- main loop ---------- */
 const RT=[40,26,16,9,5];
