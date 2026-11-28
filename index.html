@@ -72,6 +72,21 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
 #start p{margin:0;max-width:360px;font-size:12.5px;line-height:1.75;color:#c9b59c}
 #start button{margin-top:8px;background:transparent;border:1px solid var(--hud);color:var(--hud);font:inherit;font-size:16px;letter-spacing:.3em;padding:14px 34px;min-height:48px;cursor:pointer}
 #start small{font-size:11px;color:#7d6c58;max-width:330px;line-height:1.6}
+#bDbg{right:calc(env(safe-area-inset-right) + 10px);top:calc(env(safe-area-inset-top) + 110px);font-size:15px}
+#corner{display:none}
+#dbg{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(8,5,2,.9);border-top:1px solid var(--hud);padding:12px 14px calc(env(safe-area-inset-bottom) + 14px);display:none;touch-action:none}
+#dbg.on{display:block}
+#dbg h4{margin:0 0 8px;font-size:12px;letter-spacing:.2em;font-weight:500;color:var(--hud2);display:flex;justify-content:space-between;align-items:center}
+#dbg h4 button{background:none;border:1px solid var(--dim);color:var(--hud);font:inherit;font-size:11px;padding:6px 10px;min-height:32px}
+.knobs{display:flex;justify-content:space-around;gap:8px}
+.knob{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;letter-spacing:.1em;color:var(--dim);width:92px;text-align:center}
+.knob canvas{width:72px;height:72px;touch-action:none;cursor:ns-resize}
+.knob b{font-size:13px;color:var(--hud);font-weight:600;font-variant-numeric:tabular-nums}
+.seg{display:flex;gap:6px;margin-top:10px;align-items:center;font-size:10px;letter-spacing:.1em;color:var(--dim)}
+.seg span{width:86px;flex:none}
+.seg button{flex:1;min-height:36px;background:rgba(255,162,74,.06);border:1px solid rgba(255,162,74,.35);color:var(--dim);font:inherit;font-size:11px;padding:0}
+.seg button.on{background:rgba(255,162,74,.25);color:var(--hud2);border-color:var(--hud)}
+#dbgLive{margin-top:10px;font-size:10.5px;line-height:1.6;color:rgba(255,215,170,.75);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 #hxw{position:fixed;left:-100px;top:-100px;opacity:0;pointer-events:none}
 </style>
 </head>
@@ -89,6 +104,14 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
 <button class="ib" id="bLog" aria-label="Logbook">☰</button>
 <button class="ib" id="bCam" aria-label="Camera view">◉</button>
 <button class="ib" id="bSnd" aria-label="Sound">♪</button>
+<button class="ib" id="bDbg" aria-label="Debug settings">⚙</button>
+<div id="dbg">
+  <h4><span>SENSOR DEBUG</span><span><button id="dbgReset">RESET</button> <button id="dbgX">CLOSE</button></span></h4>
+  <div class="knobs" id="knobs"></div>
+  <div class="seg" id="segSrc"><span>SOURCE</span><button data-v="auto">AUTO</button><button data-v="quat">QUATERNION</button><button data-v="euler">ANGLES</button></div>
+  <div class="seg" id="segHdg"><span>iOS HEADING</span><button data-v="filter">FILTERED</button><button data-v="raw">RAW</button></div>
+  <div id="dbgLive"></div>
+</div>
 
 <div id="stats">
   <div id="sName"></div>
@@ -337,25 +360,27 @@ function buzz(p,min=30){const n=performance.now();if(n-lastBuzz<min)return;lastB
   else if(isIOS){const k=Array.isArray(p)?Math.ceil(p.length/2):1;for(let i=0;i<k;i++)setTimeout(()=>$('hxw').click(),i*90)}}
 
 /* ---------- orientation sensors ---------- */
+const DEF={still:1.1,turn:9,detent:6,src:'auto',hdg:'filter'};const CFG=Object.assign({},DEF,store.get('sf-cfg',{}));const saveCfg=()=>store.set('sf-cfg',CFG);
+let evN=0,evRate=0,evT0=performance.now(),lastFc=0,srcUsed='—';
 let eul=null,quat=null,qMode=null,qVotes=[0,0],hdgOff=null,hdgRej=0,compassOK=false,absSeen=false,smSpd=0,prevRawF=null;
 function Rcols(a,b,g){a*=D;b*=D;g*=D;const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
   return[[cA*cG-sA*sB*sG,cG*sA+cA*sB*sG,-cB*sG],[-cB*sA,cA*cB,sB],[cG*sA*sB+cA*sG,sA*sG-cA*cG*sB,cB*cG]]}
 function qCols(q,tr){const[x,y,z,w]=q;const m=[[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]];
   return tr?[m[0],m[1],m[2]]:[[m[0][0],m[1][0],m[2][0]],[m[0][1],m[1][1],m[2][1]],[m[0][2],m[1][2],m[2][2]]]}
-function onOri(e,abs){if(e.alpha==null)return;if(abs)absSeen=true;else if(absSeen)return;
+function onOri(e,abs){if(e.alpha==null)return;if(abs)absSeen=true;else if(absSeen)return;if(!quat||CFG.src==='euler')evN++;
   let a=e.alpha;
   if(abs||e.absolute){compassOK=true}
   else if(e.webkitCompassHeading!=null&&!isNaN(e.webkitCompassHeading)&&!(e.webkitCompassAccuracy<0)){compassOK=true;
-    if(Math.abs(Math.abs(e.beta)-90)>14){const off=(360-e.webkitCompassHeading)-a;   // heading is unreliable near upright: skip it there
+    if(CFG.hdg==='raw'){hdgOff=(360-e.webkitCompassHeading)-a}else if(Math.abs(Math.abs(e.beta)-90)>14){const off=(360-e.webkitCompassHeading)-a;   // heading is unreliable near upright: skip it there
       if(hdgOff==null)hdgOff=off;else{const d=angDiff(off,hdgOff);if(Math.abs(d)<20){hdgOff+=d*.03;hdgRej=0}else if(++hdgRej>45){hdgOff=off;hdgRej=0}}}}
   eul={a:a+(hdgOff||0),b:e.beta,g:e.gamma};
   if(quat&&abs&&qMode==null){const R=Rcols(eul.a,eul.b,eul.g),err=t=>{const Q=qCols(quat,t);return len(sub(Q[0],R[0]))+len(sub(Q[1],R[1]))};
     qVotes[err(false)<err(true)?0:1]++;if(qVotes[0]+qVotes[1]>15)qMode=qVotes[0]>qVotes[1]?'n':'t'}
   if(mode==='wait'){mode='sensor';if(!compassOK)toast('No compass reading: directions may be offset')}}
 function startAOS(){try{if(!('AbsoluteOrientationSensor'in window))return;const s=new AbsoluteOrientationSensor({frequency:60,referenceFrame:'device'});
-  s.addEventListener('reading',()=>{quat=s.quaternion.slice();if(mode==='wait'){mode='sensor';compassOK=true}});s.addEventListener('error',()=>{quat=null});s.start()}catch(e){}}
+  s.addEventListener('reading',()=>{quat=s.quaternion.slice();if(CFG.src!=='euler')evN++;if(mode==='wait'){mode='sensor';compassOK=true}});s.addEventListener('error',()=>{quat=null});s.start()}catch(e){}}
 function rawBasis(){let C;
-  if(quat&&(qMode||!eul))C=qCols(quat,qMode==='t');else if(eul)C=Rcols(eul.a,eul.b,eul.g);else return null;
+  const useQ=quat&&CFG.src!=='euler'&&(CFG.src==='quat'||qMode||!eul);if(useQ){C=qCols(quat,qMode==='t');srcUsed='quaternion'+(qMode?'':' (convention unverified)')}else if(eul){C=Rcols(eul.a,eul.b,eul.g);srcUsed=absSeen?'angles (absolute)':compassOK?'angles + iOS compass':'angles (relative)'}else return null;
   const th=((screen.orientation&&screen.orientation.angle)??window.orientation??0)*D,c=Math.cos(th),s=Math.sin(th),X=C[0],Y=C[1];
   return[[X[0]*c-Y[0]*s,X[1]*c-Y[1]*s,X[2]*c-Y[2]*s],[X[0]*s+Y[0]*c,X[1]*s+Y[1]*c,X[2]*s+Y[2]*c]]}
 const rotAz=(v,t)=>{const c=Math.cos(t),s=Math.sin(t);return[v[0]*c+v[1]*s,v[1]*c-v[0]*s,v[2]]};
@@ -364,7 +389,7 @@ function updateView(dt){let B=mode==='sensor'?rawBasis():null;
   if(B){B=[rotAz(B[0],userOff*D),rotAz(B[1],userOff*D)];
     const rf=cross(B[0],B[1]);if(prevRawF){const sp=Math.acos(clamp(dot(rf,prevRawF),-1,1))/Math.max(dt,.001);smSpd+=(sp-smSpd)*.35}prevRawF=rf;
     // adaptive (one-euro style) smoothing: heavy when still, near-instant when turning
-    const fc=1.1+9*smSpd,k=1-Math.exp(-2*Math.PI*fc*dt);
+    const fc=CFG.still+CFG.turn*smSpd;lastFc=fc;constk=1-Math.exp(-2*Math.PI*fc*dt);
     VR=nrm(VR.map((v,i)=>v+(B[0][i]-v)*k));const u=VU.map((v,i)=>v+(B[1][i]-v)*k),d=dot(u,VR);VU=nrm(u.map((v,i)=>v-VR[i]*d))}
   else{B=dragBasis();VR=B[0];VU=nrm(B[1])}
   VB=cross(VR,VU)}
@@ -394,7 +419,7 @@ $('bSnd').classList.toggle('on',soundOn);
 
 /* ---------- gestures ---------- */
 const ptrs=new Map();let gest=null;
-const blocked=t=>t.closest&&t.closest('button,#dial,#log,#logX');
+const blocked=t=>t.closest&&t.closest('button,#dial,#log,#logX,#dbg');
 addEventListener('pointerdown',e=>{if(blocked(e.target))return;ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
   if(ptrs.size===2){gest={type:'nudge',x:avgX()};return}
   const edge=e.clientX<W*.13||e.clientX>W*.87;gest={type:edge?'zoom':'main',x0:e.clientX,y0:e.clientY,lx:e.clientX,ly:e.clientY,t:performance.now(),moved:0}});
@@ -535,13 +560,43 @@ function drawZoomRulers(now){const a=zoom>1.01?.55:clamp(1-(now-zoomShow)/1200,0
   ctx.fillStyle=`rgba(255,162,74,${a})`;for(const x of[6,W-10])for(let y=CY-150-off;y<CY+150;y+=14){const big=Math.round((y+off-CY+150)/14)%5===0;ctx.fillRect(x,y,big?6:4,1.2)}
   ctx.font='11px ui-monospace,Menlo,monospace';ctx.textAlign='right';ctx.fillStyle=`rgba(255,215,170,${a*1.6})`;ctx.fillText('×'+zoom.toFixed(zoom<10?1:0),W-16,CY+4)}
 
+/* ---------- debug settings ---------- */
+const KNOBS=[{k:'still',n:'STILL',u:'Hz',min:.2,max:12,log:1,d:2,tip:'smoothing when held still (lower = steadier)'},
+  {k:'turn',n:'TURN',u:'',min:0,max:40,d:1,tip:'extra responsiveness while turning'},
+  {k:'detent',n:'DETENT',u:'°',min:1,max:20,d:0,tip:'rotation per haptic click'}];
+const kv2t=(K,v)=>K.log?Math.log(v/K.min)/Math.log(K.max/K.min):(v-K.min)/(K.max-K.min),kt2v=(K,t)=>K.log?K.min*Math.pow(K.max/K.min,t):K.min+t*(K.max-K.min);
+$('knobs').innerHTML=KNOBS.map(K=>`<div class="knob"><canvas data-k="${K.k}"></canvas><b id="kv_${K.k}"></b><span>${K.n}</span></div>`).join('');
+function drawKnob(K){const c=document.querySelector(`canvas[data-k="${K.k}"]`),g=c.getContext('2d'),S=72*DPR;if(c.width!==S){c.width=c.height=S}
+  g.setTransform(DPR,0,0,DPR,0,0);g.clearRect(0,0,72,72);const t=kv2t(K,CFG[K.k]),a0=.75*Math.PI,a1=2.25*Math.PI,a=a0+(a1-a0)*t;
+  for(let i=0;i<=20;i++){const q=a0+(a1-a0)*i/20,on=i/20<=t+1e-6;g.strokeStyle=on?'#ffa24a':'rgba(255,162,74,.25)';g.lineWidth=i%5?1.2:2;g.beginPath();g.moveTo(36+Math.cos(q)*28,36+Math.sin(q)*28);g.lineTo(36+Math.cos(q)*(i%5?33:35),36+Math.sin(q)*(i%5?33:35));g.stroke()}
+  const gr=g.createRadialGradient(30,28,2,36,36,24);gr.addColorStop(0,'#4a3a2a');gr.addColorStop(1,'#16100a');g.fillStyle=gr;g.beginPath();g.arc(36,36,23,0,7);g.fill();
+  g.strokeStyle='rgba(255,162,74,.5)';g.lineWidth=1;g.stroke();for(let i=0;i<24;i++){const q=a+i*Math.PI/12;g.strokeStyle='rgba(255,215,170,.12)';g.beginPath();g.moveTo(36+Math.cos(q)*19,36+Math.sin(q)*19);g.lineTo(36+Math.cos(q)*23,36+Math.sin(q)*23);g.stroke()}
+  g.strokeStyle='#ffd7a3';g.lineWidth=3;g.lineCap='round';g.beginPath();g.moveTo(36+Math.cos(a)*8,36+Math.sin(a)*8);g.lineTo(36+Math.cos(a)*19,36+Math.sin(a)*19);g.stroke();
+  $('kv_'+K.k).textContent=CFG[K.k].toFixed(K.d)+K.u}
+const drawKnobs=()=>KNOBS.forEach(drawKnob);
+document.querySelectorAll('.knob canvas').forEach(c=>{const K=KNOBS.find(k=>k.k===c.dataset.k);let st=null;
+  c.addEventListener('pointerdown',e=>{c.setPointerCapture(e.pointerId);st={y:e.clientY,x:e.clientX,t:kv2t(K,CFG[K.k])};toast(K.n+': '+K.tip,2200)});
+  c.addEventListener('pointermove',e=>{if(!st)return;const t=clamp(st.t+((st.y-e.clientY)+(e.clientX-st.x))/180,0,1),before=Math.round(kv2t(K,CFG[K.k])*20);
+    CFG[K.k]=+kt2v(K,t).toFixed(K.d+1);if(K.d===0)CFG[K.k]=Math.round(CFG[K.k]);if(Math.round(t*20)!==before){buzz(6,20);sfx.tick()}drawKnob(K);saveCfg()});
+  c.addEventListener('pointerup',()=>st=null);c.addEventListener('pointercancel',()=>st=null)});
+function segs(){for(const[id,key]of[['segSrc','src'],['segHdg','hdg']])$(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===CFG[key]))}
+for(const[id,key]of[['segSrc','src'],['segHdg','hdg']])$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;CFG[key]=b.dataset.v;saveCfg();segs();buzz(10);sfx.tick();if(key==='hdg')hdgOff=null});
+$('bDbg').onclick=()=>{$('dbg').classList.toggle('on');$('bDbg').classList.toggle('on');drawKnobs();segs()};
+$('dbgX').onclick=()=>{$('dbg').classList.remove('on');$('bDbg').classList.remove('on')};
+$('dbgReset').onclick=()=>{Object.assign(CFG,DEF);saveCfg();drawKnobs();segs();userOff=0;store.set('sf-north',0);hdgOff=null;toast('Sensor settings reset',1500)};
+function dbgLive(){const f=cross(VR,VU),fw=[-f[0],-f[1],-f[2]],alt=Math.asin(clamp(fw[2],-1,1))/D,az=((Math.atan2(fw[0],fw[1])/D)+360)%360;
+  $('dbgLive').textContent=`mode ${mode} · source ${mode==='sensor'?srcUsed:'—'}${quat?' · quaternion available':''}
+events ${evRate.toFixed(0)}/s · turn ${(smSpd/D).toFixed(0)}°/s · filter cutoff ${lastFc.toFixed(1)} Hz
+pointing alt ${alt.toFixed(1)}° az ${az.toFixed(1)}° · heading offset ${hdgOff==null?'—':angDiff(hdgOff,0).toFixed(1)+'°'} · north nudge ${userOff.toFixed(1)}°
+location ${LAT.toFixed(3)}, ${LON.toFixed(3)}${locReal?'':' (approx)'}`}
+
 /* ---------- main loop ---------- */
 const RT=[40,26,16,9,5];
 function frameLoop(now){requestAnimationFrame(frameLoop);const dt=Math.min(.1,(now-last)/1000);last=now;
   if($('start').style.display!=='none'){yaw+=dt*3}
   F=F0*zoom;updateView(dt);
   // mechanical detents while rotating
-  const fwd=[-VB[0],-VB[1],-VB[2]];if(prevFwd){rotAcc+=Math.acos(clamp(dot(fwd,prevFwd),-1,1))/D;const det=6/zoom;if(rotAcc>det){rotAcc%=det;buzz(5,45);sfx.detent()}}prevFwd=fwd;
+  const fwd=[-VB[0],-VB[1],-VB[2]];if(prevFwd){rotAcc+=Math.acos(clamp(dot(fwd,prevFwd),-1,1))/D;const det=CFG.detent/zoom;if(rotAcc>det){rotAcc%=det;buzz(5,45);sfx.detent()}}prevFwd=fwd;
   const ms=Date.now()+timeOff,fr=frame(ms),t=now/1000;drawDial(dt);
   const sunT=topo(BK.sun,ms,fr),sunAlt=Math.asin(toENU(nrm(sunT),fr)[2])/D;
   // positions
@@ -615,6 +670,7 @@ function frameLoop(now){requestAnimationFrame(frameLoop);const dt=Math.min(.1,(n
     $('fact').textContent=b.fact}
   $('stats').classList.toggle('on',lockP>.5&&closeP<.5);$('fact').classList.toggle('on',closeP>.5);
   sfx.seek(gb&&gb.P?gb.P.p.ang:180,gb&&gb.P?gb.P.p.sx/(Math.hypot(gb.P.p.sx,gb.P.p.sy)||1):0,!!lockB);
+  if(now-evT0>1000){evRate=evN*1000/(now-evT0);evN=0;evT0=now}if($('dbg').classList.contains('on'))dbgLive();
   $('corner').innerHTML=`${LAT.toFixed(2)}°, ${LON.toFixed(2)}°${locReal?'':' ~'}<br>${mode==='sensor'?(quat&&(qMode||!eul)?'GYRO+':'')+(compassOK?'SENSOR':'NO COMPASS'):mode==='drag'?'DRAG':''}${Math.abs(userOff)>.05?' '+(userOff>0?'+':'')+userOff.toFixed(1)+'°':''}<br>SUN ${sunAlt.toFixed(0)}°`}
 resize();refreshNav();requestAnimationFrame(frameLoop);
 window.SF={aim(k,dy=0,dp=0){if(k!=null)focus(k);const b=BK[k]||curItem(),ms=Date.now()+timeOff,fr=frame(ms),e=toENU(nrm(topo(b,ms,fr)),fr);mode='drag';yaw=Math.atan2(e[0],e[1])/D+dy;pitch=Math.asin(e[2])/D+dp;$('start').style.display='none'},
