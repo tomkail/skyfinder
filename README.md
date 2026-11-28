@@ -1,6 +1,22 @@
 # Skyfinder
 
-Point the back of your phone at the sky to find the Sun, Moon, planets, bright stars, the galactic centre and Andromeda.
-Swipe left/right to change target, follow the edge arrows, line up the rings, and the target locks on with live distance and relative velocity.
+Point the back of your phone at the sky to find the Sun, Moon, planets, spacecraft, bright stars, nebulae and galaxies.
+Live at https://tomkail.github.io/skyfinder/
 
-Single file (`index.html`), no dependencies. Must be served over HTTPS for motion sensors and location to work (GitHub Pages does this).
+## Controls
+- **Swipe ◂ ▸** – next/previous item (or group)
+- **Swipe ▲** – switch to groups (Planets, Man-made objects, Nearest stars, Deep sky…); every item in the group is marked and the arrows guide you to the nearest one you haven't logged
+- **Swipe ▼** – back to single items, starting with the one nearest where you're pointing
+- **Drag up/down on the screen edges** – zoom (1×–40×)
+- **Drag the bottom dial** – travel in time (tap the unit button to switch minutes/hours/days/months/years, NOW to return)
+- **Tap a locked target** – close-up (Jupiter shows its four big moons in their real positions)
+- **Two-finger drag sideways** – correct the compass so drawn objects line up with the camera view
+- **◉** camera view · **♪** sound · **☰** logbook
+
+On a computer: drag to look, arrow keys to navigate, scroll to zoom, shift+scroll or `[` `]` for time, space for close-up.
+
+## Data
+- Planets: JPL Keplerian elements (valid 1800–2050); Moon: low-precision lunar theory (~0.3°)
+- ISS, Tiangong, Hubble: TLEs refreshed daily into `tle.txt` by a GitHub Action, propagated with [satellite.js](https://github.com/shashwatak/satellite-js) (MIT, `vendor/`)
+- Voyager 1/2 and New Horizons: approximate straight-line model from 2025 positions; JWST: placed at Sun–Earth L2
+- Stars and deep-sky objects: J2000 catalogue positions, distances and radial velocities
