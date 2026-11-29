@@ -76,7 +76,7 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
 #start small{font-size:11px;color:#7d6c58;max-width:330px;line-height:1.6}
 #bDbg{right:calc(env(safe-area-inset-right) + 10px);top:calc(env(safe-area-inset-top) + 110px);font-size:15px}
 #corner{display:none}
-#dbg{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(8,5,2,.9);border-top:1px solid var(--hud);padding:12px 14px calc(env(safe-area-inset-bottom) + 14px);display:none;touch-action:none}
+#dbg{position:fixed;left:0;right:0;bottom:0;z-index:7;background:rgba(8,5,2,.97);border-top:1px solid var(--hud);padding:12px 14px calc(env(safe-area-inset-bottom) + 14px);display:none;touch-action:none}
 #dbg.on{display:block}
 #dbg h4{margin:0 0 8px;font-size:12px;letter-spacing:.2em;font-weight:500;color:var(--hud2);display:flex;justify-content:space-between;align-items:center}
 #dbg h4 button{background:none;border:1px solid var(--dim);color:var(--hud);font:inherit;font-size:11px;padding:6px 10px;min-height:32px}
@@ -87,6 +87,10 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
 .seg{display:flex;gap:6px;margin-top:10px;align-items:center;font-size:10px;letter-spacing:.1em;color:var(--dim)}
 .seg span{width:86px;flex:none}
 .seg button{flex:1;min-height:36px;background:rgba(255,162,74,.06);border:1px solid rgba(255,162,74,.35);color:var(--dim);font:inherit;font-size:11px;padding:0}
+.seg button.act{color:var(--hud2);border-color:var(--hud);background:rgba(255,162,74,.14)}
+.seg button.act:active{background:rgba(255,162,74,.4)}
+.sw{flex:1.3;display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border:1px dashed rgba(255,162,74,.45);color:var(--hud2);font-size:10px}
+#hapEls{position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;overflow:hidden;pointer-events:none}
 .seg button.on{background:rgba(255,162,74,.25);color:var(--hud2);border-color:var(--hud)}
 #dbgLive{margin-top:10px;font-size:10.5px;line-height:1.6;color:rgba(255,215,170,.75);font-variant-numeric:tabular-nums;white-space:pre-wrap}
 </style>
@@ -110,7 +114,8 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
   <h4><span>SENSOR DEBUG</span><span><button id="dbgReset">RESET</button> <button id="dbgX">CLOSE</button></span></h4>
   <div class="knobs" id="knobs"></div>
   <div class="seg" id="segSrc"><span>SOURCE</span><button data-v="auto">AUTO</button><button data-v="quat">QUATERNION</button><button data-v="euler">ANGLES</button></div>
-  <div class="seg"><span>HAPTICS</span><button id="hapTest">TEST BUZZ</button><button id="hapTest3">TEST PATTERN</button></div>
+  <div class="seg"><span>HAPTIC TEST</span><label class="sw">flip me <input type="checkbox" switch id="hapNative"></label><button class="act" data-m="a">TEST A</button><button class="act" data-m="b">TEST B</button><button class="act" data-m="c">TEST C</button></div>
+  <div class="seg" id="segHap"><span>iOS METHOD</span><button data-v="a">A</button><button data-v="b">B</button><button data-v="c">C</button><button data-v="off">OFF</button></div>
   <div class="seg" id="segHdg"><span>iOS HEADING</span><button data-v="filter">FILTERED</button><button data-v="raw">RAW</button></div>
   <div id="dbgLive"></div>
 </div>
@@ -142,6 +147,7 @@ body{font-family:ui-monospace,"SF Mono",Menlo,Consolas,"Roboto Mono",monospace;c
 <button class="ib" id="logX" style="display:none" aria-label="Close logbook">✕</button>
 
 
+<div id="hapEls"><label id="hapLb"><input type="checkbox" switch id="hapIn"></label></div>
 <div id="start">
   <h1>SKYFINDER</h1>
   <p>Point the back of your phone at the sky.<br>Swipe ▲ ▼ to change group · swipe ◂ ▸ through its items (ALL hunts the whole group).<br>Drag the screen edges up/down to zoom · drag the dial to travel in time · tap a locked target for a close-up.</p>
@@ -368,12 +374,16 @@ function buzz(p,min=30){const n=performance.now();if(n-lastBuzz<min)return;lastB
   if(navigator.vibrate&&!isIOS){try{navigator.vibrate(p)}catch(e){}}
   else if(isIOS){const k=Array.isArray(p)?Math.ceil(p.length/2):1;iosTap();for(let i=1;i<k;i++)setTimeout(iosTap,i*90)}}
 // iOS 18+: toggling a native <input switch> plays the system haptic. No other web haptics exist on iPhone (Safari or Chrome).
-function iosTap(){hapN++;try{const l=document.createElement('label');l.ariaHidden='true';l.style.display='none';const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');
-  l.appendChild(i);document.head.appendChild(l);l.click();document.head.removeChild(l)}catch(e){}}
+function iosTap(m){m=m||CFG.hap;if(m==='off')return;hapN++;try{
+  if(m==='a'){const l=document.createElement('label');l.ariaHidden='true';l.style.display='none';const i=document.createElement('input');i.type='checkbox';i.setAttribute('switch','');
+    l.appendChild(i);document.head.appendChild(l);l.click();document.head.removeChild(l)}
+  else if(m==='b')$('hapLb').click();      // persistent, rendered (near-invisible) switch: click its label
+  else $('hapIn').click()                   // click the switch input itself
+  }catch(e){}}
 let hapN=0;
 
 /* ---------- orientation sensors ---------- */
-const DEF={still:1.1,turn:9,detent:6,src:'auto',hdg:'filter'};const CFG=Object.assign({},DEF,store.get('sf-cfg',{}));const saveCfg=()=>store.set('sf-cfg',CFG);
+const DEF={still:1.1,turn:9,detent:6,src:'auto',hdg:'filter',hap:'a'};const CFG=Object.assign({},DEF,store.get('sf-cfg',{}));const saveCfg=()=>store.set('sf-cfg',CFG);
 let dbgH=null,dbgE=null,evN=0,evRate=0,evT0=performance.now(),lastFc=0,srcUsed='—';
 let eul=null,quat=null,qMode=null,qVotes=[0,0],hdgOff=null,hdgRej=0,compassOK=false,absSeen=false,smSpd=0,prevRawF=null;
 function Rcols(a,b,g){a*=D;b*=D;g*=D;const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
@@ -597,9 +607,9 @@ document.querySelectorAll('.knob canvas').forEach(c=>{const K=KNOBS.find(k=>k.k=
   c.addEventListener('pointermove',e=>{if(!st)return;const t=clamp(st.t+((st.y-e.clientY)+(e.clientX-st.x))/180,0,1),before=Math.round(kv2t(K,CFG[K.k])*20);
     CFG[K.k]=+kt2v(K,t).toFixed(K.d+1);if(K.d===0)CFG[K.k]=Math.round(CFG[K.k]);if(Math.round(t*20)!==before){buzz(6,20);sfx.tick()}drawKnob(K);saveCfg()});
   c.addEventListener('pointerup',()=>st=null);c.addEventListener('pointercancel',()=>st=null)});
-function segs(){for(const[id,key]of[['segSrc','src'],['segHdg','hdg']])$(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===CFG[key]))}
-for(const[id,key]of[['segSrc','src'],['segHdg','hdg']])$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;CFG[key]=b.dataset.v;saveCfg();segs();buzz(10);sfx.tick();if(key==='hdg')hdgOff=null});
-$('hapTest').onclick=()=>{lastBuzz=0;buzz(20,0)};$('hapTest3').onclick=()=>{lastBuzz=0;buzz([20,60,20,60,40],0)};
+function segs(){for(const[id,key]of[['segSrc','src'],['segHdg','hdg'],['segHap','hap']])$(id).querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===CFG[key]))}
+for(const[id,key]of[['segSrc','src'],['segHdg','hdg'],['segHap','hap']])$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;CFG[key]=b.dataset.v;saveCfg();segs();buzz(10);sfx.tick();if(key==='hdg')hdgOff=null});
+document.querySelectorAll('#dbg button.act').forEach(b=>b.onclick=()=>{const m=b.dataset.m;iosTap(m);setTimeout(()=>iosTap(m),120);setTimeout(()=>iosTap(m),240);if(!isIOS&&navigator.vibrate)navigator.vibrate([20,80,20,80,20])});
 $('bDbg').onclick=()=>{$('dbg').classList.toggle('on');$('bDbg').classList.toggle('on');drawKnobs();segs()};
 $('dbgX').onclick=()=>{$('dbg').classList.remove('on');$('bDbg').classList.remove('on')};
 $('dbgReset').onclick=()=>{Object.assign(CFG,DEF);saveCfg();drawKnobs();segs();userOff=0;store.set('sf-north',0);hdgOff=null;toast('Sensor settings reset',1500)};
@@ -607,7 +617,7 @@ function dbgLive(){const f=cross(VR,VU),fw=[-f[0],-f[1],-f[2]],alt=Math.asin(cla
   $('dbgLive').textContent=`mode ${mode} · source ${mode==='sensor'?srcUsed:'—'}${quat?' · quaternion available':''}
 events ${evRate.toFixed(0)}/s · turn ${(smSpd/D).toFixed(0)}°/s · filter cutoff ${lastFc.toFixed(1)} Hz
 pointing alt ${alt.toFixed(1)}° az ${az.toFixed(1)}° · heading offset ${hdgOff==null?'—':angDiff(hdgOff,0).toFixed(1)+'°'} · north nudge ${userOff.toFixed(1)}°
-haptics ${isIOS?'iOS switch trick ('+hapN+' sent)':navigator.vibrate?'vibrate':'none'}
+haptics ${isIOS?'iOS switch method '+CFG.hap.toUpperCase()+' ('+hapN+' sent) · iOS '+((navigator.userAgent.match(/OS (\d+)[._](\d+)/)||[]).slice(1).join('.')||'?')+(/CriOS/.test(navigator.userAgent)?' · Chrome':/FxiOS/.test(navigator.userAgent)?' · Firefox':' · Safari'):navigator.vibrate?'vibrate':'none'}
 location ${LAT.toFixed(3)}, ${LON.toFixed(3)}${locReal?'':' (approx)'}${dbgE?`\nraw α ${dbgE.a.toFixed(1)} β ${dbgE.b.toFixed(1)} γ ${dbgE.g.toFixed(1)}`:''}${dbgH?` · compass ${dbgH.hd.toFixed(1)}° via ${dbgH.axis} (${dbgH.q>.8?'used':'skipped'}) → offset ${dbgH.off.toFixed(1)}°`:''}`}
 
 /* ---------- main loop ---------- */
